@@ -1,0 +1,9 @@
+Flask
+flask-cors
+tensorflow==2.19.0
+keras==3.12.2
+numpy
+Pillow
+opencv-python-headless
+gunicorn
+gdown
