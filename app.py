@@ -5,72 +5,94 @@ from PIL import Image
 import cv2
 from collections import Counter
 import os
-
 import gdown
 
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense
+
 app = Flask(__name__)
+
 CORS(
     app,
     resources={r"/*": {"origins": "*"}}
 )
 
-# ================= LOAD MODEL =================
-
-
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense
-
-model = Sequential([
-    Conv2D(32, (3,3), activation='relu', input_shape=(224,224,3)),
-    MaxPooling2D(2,2),
-
-    Conv2D(64, (3,3), activation='relu'),
-    MaxPooling2D(2,2),
-
-    Flatten(),
-    Dense(128, activation='relu'),
-    Dense(10, activation='softmax')
-])
-
-import gdown
+# ================= MODEL =================
 
 MODEL_FILE = "driver_distraction_model.h5"
+model = None
 
-if not os.path.exists(MODEL_FILE):
-    print("Downloading model...")
-    gdown.download(
-        "https://drive.google.com/uc?id=1NR0Rw-vaD-7Tf-fEV4_o-AVfMQNupZ33",
-        MODEL_FILE,
-        quiet=False
-    )
 
-model.load_weights(MODEL_FILE)
-print("✅ Model loaded successfully")
+def get_model():
+    global model
+
+    if model is None:
+
+        print("Loading model...")
+
+        if not os.path.exists(MODEL_FILE):
+            print("Downloading model...")
+
+            gdown.download(
+                "https://drive.google.com/uc?id=1NR0Rw-vaD-7Tf-fEV4_o-AVfMQNupZ33",
+                MODEL_FILE,
+                quiet=False
+            )
+
+        model = Sequential([
+            Conv2D(32, (3, 3), activation='relu', input_shape=(224, 224, 3)),
+            MaxPooling2D(2, 2),
+
+            Conv2D(64, (3, 3), activation='relu'),
+            MaxPooling2D(2, 2),
+
+            Flatten(),
+            Dense(128, activation='relu'),
+            Dense(10, activation='softmax')
+        ])
+
+        model.load_weights(MODEL_FILE)
+
+        print("✅ Model loaded successfully")
+
+    return model
+
+
 # ================= IMAGE PREDICTION =================
 
 def predict_image(img):
+
+    model = get_model()
+
     img = img.resize((224, 224))
     img = np.array(img) / 255.0
     img = np.expand_dims(img, axis=0)
 
     pred = model.predict(img, verbose=0)
+
     class_id = np.argmax(pred)
 
     if class_id == 0:
         return "Safe Driving"
-    else:
-        return "Distracted"
+
+    return "Distracted"
+
 
 # ================= VIDEO PREDICTION =================
 
 def predict_video(video_path):
+
+    model = get_model()
+
     cap = cv2.VideoCapture(video_path)
 
     predictions = []
     frame_count = 0
 
     while True:
+
         ret, frame = cap.read()
+
         if not ret:
             break
 
@@ -83,6 +105,7 @@ def predict_video(video_path):
         img = np.expand_dims(img, axis=0)
 
         pred = model.predict(img, verbose=0)
+
         class_id = np.argmax(pred)
 
         if class_id == 0:
@@ -101,39 +124,59 @@ def predict_video(video_path):
 
     if final == "Safe":
         return "Safe Driving"
-    else:
-        return "Distracted"
+
+    return "Distracted"
+
 
 # ================= ROUTES =================
 
+@app.route("/")
+def home():
+    return jsonify({
+        "status": "running"
+    })
+
+
 @app.route("/predict-image", methods=["POST"])
 def image_route():
+
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
 
     file = request.files["file"]
+
     img = Image.open(file).convert("RGB")
 
     result = predict_image(img)
-    return jsonify({"prediction": result})
+
+    return jsonify({
+        "prediction": result
+    })
+
 
 @app.route("/predict-video", methods=["POST"])
 def video_route():
+
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
 
     file = request.files["file"]
 
     path = "temp.mp4"
+
     file.save(path)
 
     try:
         result = predict_video(path)
+
     finally:
         if os.path.exists(path):
             os.remove(path)
 
-    return jsonify({"prediction": result})
+    return jsonify({
+        "prediction": result
+    })
+
 
 # ================= RUN =================
 
